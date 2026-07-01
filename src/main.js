@@ -34,10 +34,16 @@ const GARMENTS = {
 };
 
 const CATEGORY_LABEL = {
-  shirts:      "Select a shirt",
-  glasses:     "Select glasses",
-  hats:        "Select a hat",
-  accessories: "Select accessories",
+  shirts:  "Select a shirt",
+  glasses: "Select glasses",
+  hats:    "Select a hat",
+};
+
+// Maps each category to its public/ subfolder
+const CATEGORY_FOLDER = {
+  shirts:  "garments",
+  glasses: "glasses",
+  hats:    "hats",
 };
 
 // ── Garment state ─────────────────────────────────────────────────────────────
@@ -147,19 +153,19 @@ garmentUpload.addEventListener("change", async () => {
   selectGarment(blobUrl);
   card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
 
-  // POST to the Vite dev server — saves to public/garments/
+  // POST to the Vite dev server — saves to the category's public/ folder
   try {
-    const res = await fetch(`/upload-garment?name=${encodeURIComponent(file.name)}`, {
-      method: "POST",
-      body: file,
-      headers: { "Content-Type": file.type || "application/octet-stream" },
-    });
+    const folder = CATEGORY_FOLDER[currentCat] || "garments";
+    const res = await fetch(
+      `/upload-garment?name=${encodeURIComponent(file.name)}&folder=${folder}`,
+      { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } }
+    );
     if (!res.ok) throw new Error(`Server responded ${res.status}`);
     const { url: permanentUrl, label: savedLabel } = await res.json();
 
-    // Swap blob URL for the permanent /garments/ URL
+    // Swap blob URL for the permanent URL — reuse the already-decoded image object
     const loadedImg = garmentCache.get(blobUrl);
-    garmentCache.set(permanentUrl, loadedImg); // reuse already-decoded image
+    garmentCache.set(permanentUrl, loadedImg);
     garmentCache.delete(blobUrl);
     URL.revokeObjectURL(blobUrl);
 
@@ -168,11 +174,11 @@ garmentUpload.addEventListener("change", async () => {
     if (garmentImg === loadedImg) garmentImg = garmentCache.get(permanentUrl);
 
     // Register in the catalogue so it survives a re-render of the current category
-    if (currentCat === "shirts" && !GARMENTS.shirts.find(g => g.src === permanentUrl)) {
-      GARMENTS.shirts.push({ src: permanentUrl, label: savedLabel });
+    if (!GARMENTS[currentCat].find(g => g.src === permanentUrl)) {
+      GARMENTS[currentCat].push({ src: permanentUrl, label: savedLabel });
     }
   } catch (err) {
-    // Dev server not running or upload failed — blob URL stays (no disk persistence)
+    // Dev server not running or upload failed — blob URL stays for the session
     console.warn("Garment not saved to disk:", err.message);
   }
 });
@@ -430,26 +436,29 @@ screenshotBtn.addEventListener("click", captureScreenshot);
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
-// Fetch any previously uploaded garments from public/garments/ and add them to
-// the shirts catalogue so they persist across page reloads (dev server only)
+// Fetch previously uploaded garments from all category folders and inject them
+// into GARMENTS so they persist across page reloads (dev server only)
 async function loadUploadedGarments() {
-  try {
-    const res = await fetch("/garments-list");
-    if (!res.ok) return;
-    const { files } = await res.json();
-    const existingSrcs = new Set(GARMENTS.shirts.map(g => g.src.split("/").pop()));
-    let added = 0;
-    files
-      .filter(f => !existingSrcs.has(f))
-      .forEach(f => {
-        const label = f.replace(/^user-\d+-/, "").replace(/\.[^.]+$/, "").slice(0, 18);
-        GARMENTS.shirts.push({ src: `/garments/${f}`, label });
-        added++;
-      });
-    if (added > 0 && currentCat === "shirts") renderGarments("shirts");
-  } catch {
-    // Not in dev mode — skip silently
-  }
+  const cats = Object.entries(CATEGORY_FOLDER); // [["shirts","garments"], ...]
+  let needRerender = false;
+
+  await Promise.all(cats.map(async ([cat, folder]) => {
+    try {
+      const res = await fetch(`/garments-list?folder=${folder}`);
+      if (!res.ok) return;
+      const { files } = await res.json();
+      const existing = new Set(GARMENTS[cat].map(g => g.src.split("/").pop()));
+      files
+        .filter(f => !existing.has(f))
+        .forEach(f => {
+          const label = f.replace(/^user-\d+-/, "").replace(/\.[^.]+$/, "").slice(0, 18);
+          GARMENTS[cat].push({ src: `/${folder}/${f}`, label });
+          if (cat === currentCat) needRerender = true;
+        });
+    } catch { /* not in dev mode, skip */ }
+  }));
+
+  if (needRerender) renderGarments(currentCat);
 }
 
 loadUploadedGarments();

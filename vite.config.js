@@ -2,7 +2,13 @@ import { defineConfig } from "vite";
 import fs from "fs";
 import path from "path";
 
-const GARMENTS_DIR = path.join(process.cwd(), "public", "garments");
+// Whitelisted public subfolders — prevents path-traversal attacks
+const ALLOWED_FOLDERS = new Set(["garments", "glasses", "hats"]);
+
+function resolveFolder(param) {
+  const name = ALLOWED_FOLDERS.has(param) ? param : "garments";
+  return { name, dir: path.join(process.cwd(), "public", name) };
+}
 
 export default defineConfig({
   plugins: [
@@ -10,13 +16,15 @@ export default defineConfig({
       name: "garment-upload",
       configureServer(server) {
 
-        // GET /garments-list
-        // Returns { files: ['shirt1.png', 'user-1234-foo.png', ...] }
+        // GET /garments-list?folder=glasses
+        // Returns { files: ['glasses1.png', 'user-1234-foo.png', ...] }
         server.middlewares.use("/garments-list", (req, res, next) => {
           if (req.method !== "GET") return next();
+          const param = new URL(req.url, "http://x").searchParams.get("folder");
+          const { dir } = resolveFolder(param);
           try {
             const files = fs
-              .readdirSync(GARMENTS_DIR)
+              .readdirSync(dir)
               .filter(f => /\.(png|jpe?g|webp|gif|avif)$/i.test(f));
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({ files }));
@@ -26,26 +34,27 @@ export default defineConfig({
           }
         });
 
-        // POST /upload-garment?name=myshirt.png  (body = raw file bytes)
-        // Saves to public/garments/user-<timestamp>-<safename>
-        // Returns { url: '/garments/user-1234-myshirt.png', label: 'myshirt' }
+        // POST /upload-garment?name=myshirt.png&folder=glasses  (body = raw bytes)
+        // Saves to public/<folder>/user-<timestamp>-<safename>
+        // Returns { url: '/<folder>/user-1234-myshirt.png', label: 'myshirt' }
         server.middlewares.use("/upload-garment", (req, res, next) => {
           if (req.method !== "POST") return next();
-
-          const rawName  = new URL(req.url, "http://x").searchParams.get("name") || "upload.png";
+          const params   = new URL(req.url, "http://x").searchParams;
+          const rawName  = params.get("name") || "upload.png";
+          const { name: folderName, dir } = resolveFolder(params.get("folder"));
           const safeName = path.basename(rawName).replace(/[^a-z0-9._-]/gi, "_");
           const filename = `user-${Date.now()}-${safeName}`;
-          const dest     = path.join(GARMENTS_DIR, filename);
+          const dest     = path.join(dir, filename);
 
           const chunks = [];
           req.on("data", c => chunks.push(c));
           req.on("end", () => {
             try {
-              fs.mkdirSync(GARMENTS_DIR, { recursive: true });
+              fs.mkdirSync(dir, { recursive: true });
               fs.writeFileSync(dest, Buffer.concat(chunks));
               const label = safeName.replace(/\.[^.]+$/, "").slice(0, 18);
               res.setHeader("Content-Type", "application/json");
-              res.end(JSON.stringify({ url: `/garments/${filename}`, label }));
+              res.end(JSON.stringify({ url: `/${folderName}/${filename}`, label }));
             } catch (err) {
               res.statusCode = 500;
               res.setHeader("Content-Type", "application/json");
