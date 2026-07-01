@@ -238,6 +238,10 @@ body {
   cursor: pointer;
   color: var(--text-muted);
   transition: border-color 0.2s, background 0.2s, color 0.2s;
+  position: relative;
+  user-select: none;
+  font: inherit;
+  text-align: center;
 }
 
 .garment-card:hover {
@@ -284,6 +288,43 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   width: 100%;
+}
+
+.delete-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(240, 70, 70, 0.85);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+  z-index: 1;
+}
+
+.garment-card:hover .delete-btn,
+.garment-card:focus-within .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  background: rgb(220, 50, 50);
+}
+
+.delete-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+  opacity: 1;
 }
 
 .garment-empty {

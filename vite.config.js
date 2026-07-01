@@ -64,6 +64,31 @@ export default defineConfig({
           req.on("error", () => { res.statusCode = 500; res.end(); });
         });
 
+        // DELETE /delete-garment?path=/glasses/user-123-foo.png
+        // Only allows deleting user- prefixed files in whitelisted folders
+        server.middlewares.use("/delete-garment", (req, res, next) => {
+          if (req.method !== "DELETE") return next();
+          const filePath = new URL(req.url, "http://x").searchParams.get("path") || "";
+          const parts = filePath.replace(/^\//, "").split("/");
+          if (parts.length !== 2) { res.statusCode = 400; res.end(); return; }
+          const [folder, filename] = parts;
+          if (!ALLOWED_FOLDERS.has(folder) || !filename.startsWith("user-")) {
+            res.statusCode = 403;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ error: "Not allowed" }));
+            return;
+          }
+          try {
+            fs.unlinkSync(path.join(process.cwd(), "public", folder, filename));
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ ok: true }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+
       },
     },
   ],

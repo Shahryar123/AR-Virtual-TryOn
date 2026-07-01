@@ -66,11 +66,15 @@ function selectGarment(src) {
   garmentImg = preload(src);
 }
 
-function makeGarmentCard(src, label, active = false) {
-  const card = document.createElement("button");
+// Cards are <div> (not <button>) so the delete <button> can live inside legally.
+// deletable=true  → shows the × button (used for all user-uploaded images)
+// deletable=false → no × button (used for built-in garments)
+function makeGarmentCard(src, label, active = false, deletable = false) {
+  const card = document.createElement("div");
   card.className = "garment-card" + (active ? " active" : "");
   card.setAttribute("role", "option");
   card.setAttribute("aria-selected", active ? "true" : "false");
+  card.setAttribute("tabindex", "0");
   card.dataset.src = src;
   card.innerHTML = `
     <div class="garment-thumb">
@@ -78,16 +82,56 @@ function makeGarmentCard(src, label, active = false) {
     </div>
     <span class="garment-lbl">${label}</span>
   `;
-  card.addEventListener("click", () => {
+
+  if (deletable) {
+    const delBtn = document.createElement("button");
+    delBtn.className = "delete-btn";
+    delBtn.setAttribute("aria-label", `Remove ${label}`);
+    delBtn.innerHTML = "&times;";
+    delBtn.addEventListener("click", e => { e.stopPropagation(); deleteGarment(card); });
+    card.appendChild(delBtn);
+  }
+
+  const activate = () => {
     garmentStrip.querySelectorAll(".garment-card:not(.garment-upload)").forEach(c => {
       c.classList.remove("active");
       c.setAttribute("aria-selected", "false");
     });
     card.classList.add("active");
     card.setAttribute("aria-selected", "true");
-    selectGarment(card.dataset.src); // read from dataset so URL swaps work
+    selectGarment(card.dataset.src);
+  };
+  card.addEventListener("click", activate);
+  card.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); }
   });
+
   return card;
+}
+
+async function deleteGarment(card) {
+  const src = card.dataset.src;
+
+  // If this card is currently selected, activate the next/previous sibling first
+  if (card.classList.contains("active")) {
+    const siblings = [...garmentStrip.querySelectorAll(".garment-card:not(.garment-upload)")]
+      .filter(c => c !== card);
+    if (siblings.length > 0) siblings[0].click();
+    else garmentImg = null;
+  }
+
+  // Remove from in-memory catalogue
+  const arr = GARMENTS[currentCat];
+  if (arr) { const i = arr.findIndex(g => g.src === src); if (i !== -1) arr.splice(i, 1); }
+
+  card.remove();
+
+  // Delete from disk — best-effort, silent if not in dev mode
+  try {
+    await fetch(`/delete-garment?path=${encodeURIComponent(src)}`, { method: "DELETE" });
+  } catch (err) {
+    console.warn("Could not delete file from disk:", err.message);
+  }
 }
 
 function makeUploadCard() {
@@ -123,7 +167,8 @@ function renderGarments(cat) {
     garmentImg = null;
   } else {
     items.forEach((item, i) => {
-      garmentStrip.appendChild(makeGarmentCard(item.src, item.label, i === 0));
+      const deletable = item.src.split("/").pop().startsWith("user-");
+      garmentStrip.appendChild(makeGarmentCard(item.src, item.label, i === 0, deletable));
     });
     selectGarment(items[0].src);
   }
@@ -147,7 +192,7 @@ garmentUpload.addEventListener("change", async () => {
   });
 
   // Show immediately with blob URL so the overlay updates without waiting
-  const card = makeGarmentCard(blobUrl, label, true);
+  const card = makeGarmentCard(blobUrl, label, true, true); // deletable from the start
   card.dataset.uploaded = "1";
   garmentStrip.insertBefore(card, garmentStrip.querySelector(".garment-upload"));
   selectGarment(blobUrl);
