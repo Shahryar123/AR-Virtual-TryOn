@@ -292,6 +292,31 @@ body {
   padding: 16px 0;
 }
 
+.garment-upload {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-tint);
+  flex-shrink: 0;
+}
+
+.garment-upload:hover {
+  background: rgba(108, 99, 255, 0.2);
+}
+
+.upload-icon {
+  background: transparent !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.upload-icon svg {
+  width: 26px;
+  height: 26px;
+  stroke: var(--accent);
+}
+
 /* ── CTA ── */
 .cta-row {
   display: flex;

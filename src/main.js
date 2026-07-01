@@ -14,6 +14,7 @@ const cameraSection  = document.getElementById("cameraSection");
 const catStrip       = document.getElementById("catStrip");
 const garmentStrip   = document.getElementById("garmentStrip");
 const garmentLabel   = document.getElementById("garmentLabel");
+const garmentUpload  = document.getElementById("garmentUpload");
 const skeletonToggle = document.getElementById("skeletonToggle");
 const scaleSlider    = document.getElementById("scaleSlider");
 const scaleValue     = document.getElementById("scaleValue");
@@ -59,6 +60,50 @@ function selectGarment(src) {
   garmentImg = preload(src);
 }
 
+function makeGarmentCard(src, label, active = false) {
+  const card = document.createElement("button");
+  card.className = "garment-card" + (active ? " active" : "");
+  card.setAttribute("role", "option");
+  card.setAttribute("aria-selected", active ? "true" : "false");
+  card.dataset.src = src;
+  card.innerHTML = `
+    <div class="garment-thumb">
+      <img src="${src}" alt="${label}" loading="eager">
+    </div>
+    <span class="garment-lbl">${label}</span>
+  `;
+  card.addEventListener("click", () => {
+    garmentStrip.querySelectorAll(".garment-card:not(.garment-upload)").forEach(c => {
+      c.classList.remove("active");
+      c.setAttribute("aria-selected", "false");
+    });
+    card.classList.add("active");
+    card.setAttribute("aria-selected", "true");
+    selectGarment(card.dataset.src); // read from dataset so URL swaps work
+  });
+  return card;
+}
+
+function makeUploadCard() {
+  const card = document.createElement("button");
+  card.className = "garment-card garment-upload";
+  card.setAttribute("aria-label", "Upload a custom garment image");
+  card.innerHTML = `
+    <div class="garment-thumb upload-icon">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 13V7M7 10l3-3 3 3"/>
+        <path d="M3 15v1a1 1 0 001 1h12a1 1 0 001-1v-1"/>
+      </svg>
+    </div>
+    <span class="garment-lbl">Upload</span>
+  `;
+  card.addEventListener("click", () => {
+    garmentUpload.value = ""; // allow re-selecting the same file
+    garmentUpload.click();
+  });
+  return card;
+}
+
 function renderGarments(cat) {
   const items = GARMENTS[cat] || [];
   garmentLabel.textContent = CATEGORY_LABEL[cat] || "Select a garment";
@@ -70,43 +115,77 @@ function renderGarments(cat) {
     msg.textContent = "Coming soon — check back later.";
     garmentStrip.appendChild(msg);
     garmentImg = null;
-    return;
+  } else {
+    items.forEach((item, i) => {
+      garmentStrip.appendChild(makeGarmentCard(item.src, item.label, i === 0));
+    });
+    selectGarment(items[0].src);
   }
 
-  items.forEach((item, i) => {
-    const card = document.createElement("button");
-    card.className = "garment-card" + (i === 0 ? " active" : "");
-    card.setAttribute("role", "option");
-    card.setAttribute("aria-selected", i === 0 ? "true" : "false");
-    card.dataset.src = item.src;
-    card.innerHTML = `
-      <div class="garment-thumb">
-        <img src="${item.src}" alt="${item.label}" loading="eager">
-      </div>
-      <span class="garment-lbl">${item.label}</span>
-    `;
-    card.addEventListener("click", () => {
-      garmentStrip.querySelectorAll(".garment-card").forEach(c => {
-        c.classList.remove("active");
-        c.setAttribute("aria-selected", "false");
-      });
-      card.classList.add("active");
-      card.setAttribute("aria-selected", "true");
-      selectGarment(item.src);
-    });
-    garmentStrip.appendChild(card);
-  });
-
-  // Default to first item
-  selectGarment(items[0].src);
+  // Upload card always appears last in the strip
+  garmentStrip.appendChild(makeUploadCard());
 }
 
+// Handle file selection — upload to server, insert card, select it
+garmentUpload.addEventListener("change", async () => {
+  const file = garmentUpload.files[0];
+  if (!file) return;
+
+  const label   = file.name.replace(/\.[^.]+$/, "").slice(0, 18);
+  const blobUrl = URL.createObjectURL(file);
+
+  // Deselect all existing garment cards
+  garmentStrip.querySelectorAll(".garment-card:not(.garment-upload)").forEach(c => {
+    c.classList.remove("active");
+    c.setAttribute("aria-selected", "false");
+  });
+
+  // Show immediately with blob URL so the overlay updates without waiting
+  const card = makeGarmentCard(blobUrl, label, true);
+  card.dataset.uploaded = "1";
+  garmentStrip.insertBefore(card, garmentStrip.querySelector(".garment-upload"));
+  selectGarment(blobUrl);
+  card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+
+  // POST to the Vite dev server — saves to public/garments/
+  try {
+    const res = await fetch(`/upload-garment?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    });
+    if (!res.ok) throw new Error(`Server responded ${res.status}`);
+    const { url: permanentUrl, label: savedLabel } = await res.json();
+
+    // Swap blob URL for the permanent /garments/ URL
+    const loadedImg = garmentCache.get(blobUrl);
+    garmentCache.set(permanentUrl, loadedImg); // reuse already-decoded image
+    garmentCache.delete(blobUrl);
+    URL.revokeObjectURL(blobUrl);
+
+    card.dataset.src = permanentUrl;
+    card.querySelector("img").src = permanentUrl;
+    if (garmentImg === loadedImg) garmentImg = garmentCache.get(permanentUrl);
+
+    // Register in the catalogue so it survives a re-render of the current category
+    if (currentCat === "shirts" && !GARMENTS.shirts.find(g => g.src === permanentUrl)) {
+      GARMENTS.shirts.push({ src: permanentUrl, label: savedLabel });
+    }
+  } catch (err) {
+    // Dev server not running or upload failed — blob URL stays (no disk persistence)
+    console.warn("Garment not saved to disk:", err.message);
+  }
+});
+
 // ── Category cards ────────────────────────────────────────────────────────────
+let currentCat = "shirts";
+
 catStrip.querySelectorAll(".cat-card:not(:disabled)").forEach(card => {
   card.addEventListener("click", () => {
     catStrip.querySelectorAll(".cat-card").forEach(c => c.classList.remove("active"));
     card.classList.add("active");
-    renderGarments(card.dataset.cat);
+    currentCat = card.dataset.cat;
+    renderGarments(currentCat);
   });
 });
 
@@ -350,4 +429,28 @@ cancelBtn.addEventListener("click", cancelCamera);
 screenshotBtn.addEventListener("click", captureScreenshot);
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
+
+// Fetch any previously uploaded garments from public/garments/ and add them to
+// the shirts catalogue so they persist across page reloads (dev server only)
+async function loadUploadedGarments() {
+  try {
+    const res = await fetch("/garments-list");
+    if (!res.ok) return;
+    const { files } = await res.json();
+    const existingSrcs = new Set(GARMENTS.shirts.map(g => g.src.split("/").pop()));
+    let added = 0;
+    files
+      .filter(f => !existingSrcs.has(f))
+      .forEach(f => {
+        const label = f.replace(/^user-\d+-/, "").replace(/\.[^.]+$/, "").slice(0, 18);
+        GARMENTS.shirts.push({ src: `/garments/${f}`, label });
+        added++;
+      });
+    if (added > 0 && currentCat === "shirts") renderGarments("shirts");
+  } catch {
+    // Not in dev mode — skip silently
+  }
+}
+
+loadUploadedGarments();
 loadModel();
