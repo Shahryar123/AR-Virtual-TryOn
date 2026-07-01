@@ -46,6 +46,12 @@ const CATEGORY_FOLDER = {
   hats:    "hats",
 };
 
+const CATEGORY_UPLOAD_LABEL = {
+  shirts:  "Shirt",
+  glasses: "Glasses",
+  hats:    "Hat",
+};
+
 // ── Garment state ─────────────────────────────────────────────────────────────
 const garmentCache = new Map();
 let garmentImg = null;
@@ -126,6 +132,25 @@ async function deleteGarment(card) {
 
   card.remove();
 
+  // If the thumb row is now empty, remove it and restore the empty-state message
+  // The upload button at the top stays — never removed
+  const row = garmentStrip.querySelector(".garment-thumb-row");
+  if (row && row.querySelectorAll(".garment-card").length === 0) {
+    row.remove();
+    const msg = document.createElement("div");
+    msg.className = "garment-empty-msg";
+    msg.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <span>No ${CATEGORY_UPLOAD_LABEL[currentCat]?.toLowerCase() || "items"} added yet</span>
+    `;
+    garmentStrip.appendChild(msg);
+    garmentImg = null;
+  }
+
   // Delete from disk — best-effort, silent if not in dev mode
   try {
     await fetch(`/delete-garment?path=${encodeURIComponent(src)}`, { method: "DELETE" });
@@ -159,22 +184,42 @@ function renderGarments(cat) {
   garmentLabel.textContent = CATEGORY_LABEL[cat] || "Select a garment";
   garmentStrip.innerHTML = "";
 
+  // Upload button — always visible, always first, keeps dashed-accent style
+  const uploadMainBtn = document.createElement("button");
+  uploadMainBtn.className = "garment-upload-main";
+  uploadMainBtn.innerHTML = `
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 13V7M7 10l3-3 3 3"/>
+      <path d="M3 15v1a1 1 0 001 1h12a1 1 0 001-1v-1"/>
+    </svg>
+    Upload ${CATEGORY_UPLOAD_LABEL[cat] || "Garment"}
+  `;
+  uploadMainBtn.addEventListener("click", () => { garmentUpload.value = ""; garmentUpload.click(); });
+  garmentStrip.appendChild(uploadMainBtn);
+
   if (items.length === 0) {
-    const msg = document.createElement("p");
-    msg.className = "garment-empty";
-    msg.textContent = "Coming soon — check back later.";
+    const msg = document.createElement("div");
+    msg.className = "garment-empty-msg";
+    msg.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <span>No ${CATEGORY_UPLOAD_LABEL[cat]?.toLowerCase() || "items"} added yet</span>
+    `;
     garmentStrip.appendChild(msg);
     garmentImg = null;
   } else {
+    const row = document.createElement("div");
+    row.className = "garment-thumb-row";
     items.forEach((item, i) => {
       const deletable = item.src.split("/").pop().startsWith("user-");
-      garmentStrip.appendChild(makeGarmentCard(item.src, item.label, i === 0, deletable));
+      row.appendChild(makeGarmentCard(item.src, item.label, i === 0, deletable));
     });
+    garmentStrip.appendChild(row);
     selectGarment(items[0].src);
   }
-
-  // Upload card always appears last in the strip
-  garmentStrip.appendChild(makeUploadCard());
 }
 
 // Handle file selection — upload to server, insert card, select it
@@ -185,8 +230,18 @@ garmentUpload.addEventListener("change", async () => {
   const label   = file.name.replace(/\.[^.]+$/, "").slice(0, 18);
   const blobUrl = URL.createObjectURL(file);
 
+  // If no thumbnail row yet, remove the empty message and create the row
+  // The upload button itself stays — it is never removed
+  let row = garmentStrip.querySelector(".garment-thumb-row");
+  if (!row) {
+    garmentStrip.querySelector(".garment-empty-msg")?.remove();
+    row = document.createElement("div");
+    row.className = "garment-thumb-row";
+    garmentStrip.appendChild(row);
+  }
+
   // Deselect all existing garment cards
-  garmentStrip.querySelectorAll(".garment-card:not(.garment-upload)").forEach(c => {
+  row.querySelectorAll(".garment-card").forEach(c => {
     c.classList.remove("active");
     c.setAttribute("aria-selected", "false");
   });
@@ -194,7 +249,7 @@ garmentUpload.addEventListener("change", async () => {
   // Show immediately with blob URL so the overlay updates without waiting
   const card = makeGarmentCard(blobUrl, label, true, true); // deletable from the start
   card.dataset.uploaded = "1";
-  garmentStrip.insertBefore(card, garmentStrip.querySelector(".garment-upload"));
+  row.appendChild(card);
   selectGarment(blobUrl);
   card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
 

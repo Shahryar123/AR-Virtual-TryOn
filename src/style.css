@@ -210,6 +210,13 @@ body {
 
 .garment-strip {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Horizontal thumbnail row — only rendered when items exist */
+.garment-thumb-row {
+  display: flex;
   gap: 10px;
   overflow-x: auto;
   padding-bottom: 4px;
@@ -219,9 +226,43 @@ body {
   scrollbar-color: var(--border) transparent;
 }
 
-.garment-strip::-webkit-scrollbar { height: 4px; }
-.garment-strip::-webkit-scrollbar-track { background: transparent; }
-.garment-strip::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.garment-thumb-row::-webkit-scrollbar { height: 4px; }
+.garment-thumb-row::-webkit-scrollbar-track { background: transparent; }
+.garment-thumb-row::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* Full-width upload button — dashed accent style, always visible */
+.garment-upload-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  background: var(--accent-tint);
+  border: 1.5px dashed var(--accent);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  transition: background 0.2s;
+}
+
+.garment-upload-main:hover {
+  background: rgba(108, 99, 255, 0.2);
+}
+
+.garment-upload-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.garment-upload-main svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
 
 .garment-card {
   display: flex;
@@ -327,10 +368,23 @@ body {
   opacity: 1;
 }
 
-.garment-empty {
-  font-size: 0.82rem;
+.garment-empty-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 4px;
   color: var(--text-muted);
-  padding: 16px 0;
+}
+
+.garment-empty-msg svg {
+  width: 34px;
+  height: 34px;
+  opacity: 0.3;
+}
+
+.garment-empty-msg span {
+  font-size: 0.8rem;
 }
 
 .garment-upload {
