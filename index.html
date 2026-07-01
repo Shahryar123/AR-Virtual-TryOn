@@ -6,48 +6,113 @@
   <title>AR Try-On</title>
 </head>
 <body>
-  <h1>AR Try-On</h1>
 
-  <div class="container">
-    <!-- Left box: controls -->
-    <div class="box controls-box">
-      <h2>Controls</h2>
-      <button id="openBtn" disabled>Open Camera</button>
-      <button id="cancelBtn" disabled>Cancel</button>
+  <div class="app">
 
-      <label style="margin-top:12px; align-self:flex-start;">Garment</label>
-      <select id="garmentSelect">
-        <option value="/garments/shirt1.png">Shirt 1</option>
-        <option value="/garments/shirt2.png">Shirt 2</option>
-      </select>
-
-      <label class="slider-label">
-        Scale: <span id="scaleValue">2.0x</span>
-        <input type="range" id="scaleSlider" min="1.0" max="3.5" step="0.1" value="2.0" />
-      </label>
-
-      <label class="slider-label">
-        Position: <span id="offsetValue">+28%</span>
-        <input type="range" id="offsetSlider" min="-20" max="60" step="1" value="28" />
-      </label>
-
-      <label style="margin-top:12px; align-self:flex-start;">
-        <input type="checkbox" id="skeletonToggle" /> Show skeleton
-      </label>
-
-      <button id="screenshotBtn" disabled>Save Photo</button>
-
-      <p id="status">Loading AI model...</p>
-    </div>
-
-    <!-- Right box: preview -->
-    <div class="box preview-box">
-      <h2>Preview <span id="fpsDisplay" class="fps"></span></h2>
-      <div class="video-wrapper">
-        <video id="camera" autoplay playsinline></video>
-        <canvas id="overlay"></canvas>
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <h1>AR Try-On</h1>
+          <p class="tagline">Virtual fitting room &middot; no app required</p>
+        </div>
+        <div class="status-chip" id="statusChip" data-state="loading">
+          <span class="status-dot"></span>
+          <span id="status">Loading model&hellip;</span>
+        </div>
       </div>
-    </div>
+    </header>
+
+    <main class="app-main">
+
+      <!-- Step 1 + 2: selection -->
+      <section class="select-section">
+
+        <p class="eyebrow">Choose a category</p>
+
+        <div class="cat-strip" id="catStrip">
+
+          <button class="cat-card" data-cat="shirts">
+            <svg class="cat-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7.5 2L4.5 5L1.5 6.5V9H5V18H15V9H18.5V6.5L15.5 5L12.5 2C11.5 4 8.5 4 7.5 2Z"/>
+            </svg>
+            <span class="cat-label">Shirts</span>
+          </button>
+
+          <button class="cat-card cat-soon" data-cat="glasses" disabled>
+            <svg class="cat-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <circle cx="6.5" cy="11" r="3.5"/>
+              <circle cx="13.5" cy="11" r="3.5"/>
+              <path d="M10 11h.1M2.5 10.5l.5 1.5M17.5 10.5l-.5 1.5"/>
+            </svg>
+            <span class="cat-label">Glasses</span>
+            <span class="soon-pill">Soon</span>
+          </button>
+
+          <button class="cat-card cat-soon" data-cat="hats" disabled>
+            <svg class="cat-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M2 15c0 .6 3.6 1 8 1s8-.4 8-1M6 15V10c0-2.2 1.8-4 4-4s4 1.8 4 4v5M2 15h16"/>
+            </svg>
+            <span class="cat-label">Hats</span>
+            <span class="soon-pill">Soon</span>
+          </button>
+
+          <button class="cat-card cat-soon" data-cat="accessories" disabled>
+            <svg class="cat-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="7" y="6" width="6" height="8" rx="1.5"/>
+              <path d="M8 6V4.5h4V6M8 14v1.5h4V14M10 9v2l1.5 1"/>
+            </svg>
+            <span class="cat-label">Accessories</span>
+            <span class="soon-pill">Soon</span>
+          </button>
+
+        </div>
+
+        <div class="garment-section">
+          <p class="eyebrow" id="garmentLabel">Select a shirt</p>
+          <div class="garment-strip" id="garmentStrip" role="listbox" aria-label="Garments"></div>
+        </div>
+
+        <div class="cta-row">
+          <button class="open-btn" id="openBtn" disabled>Open Camera</button>
+        </div>
+
+      </section>
+
+      <!-- Camera view — revealed on open -->
+      <section class="camera-section" id="cameraSection" hidden>
+
+        <div class="camera-wrap">
+          <div class="video-wrapper">
+            <video id="camera" autoplay playsinline></video>
+            <canvas id="overlay"></canvas>
+            <span class="fps-badge" id="fpsDisplay" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div class="cam-controls">
+          <div class="sliders-col">
+            <label class="slider-row">
+              <span class="slider-label-text">Scale&ensp;<b id="scaleValue">2.0&times;</b></span>
+              <input type="range" id="scaleSlider" min="1.0" max="3.5" step="0.1" value="2.0">
+            </label>
+            <label class="slider-row">
+              <span class="slider-label-text">Position&ensp;<b id="offsetValue">+28%</b></span>
+              <input type="range" id="offsetSlider" min="-20" max="60" step="1" value="28">
+            </label>
+          </div>
+          <div class="actions-col">
+            <label class="toggle-row">
+              <input type="checkbox" id="skeletonToggle">
+              <span>Skeleton</span>
+            </label>
+            <button id="screenshotBtn" class="btn-save" disabled>Save Photo</button>
+            <button id="cancelBtn" class="btn-close" disabled>Close Camera</button>
+          </div>
+        </div>
+
+      </section>
+
+    </main>
   </div>
 
   <script type="module" src="/src/main.js"></script>

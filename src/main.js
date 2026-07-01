@@ -1,71 +1,151 @@
 import { PoseLandmarker, ImageSegmenter, FilesetResolver, DrawingUtils } from "@mediapipe/tasks-vision";
 import "./style.css";
 
-const video = document.getElementById("camera");
-const canvas = document.getElementById("overlay");
-const ctx = canvas.getContext("2d");
-const openBtn = document.getElementById("openBtn");
-const cancelBtn = document.getElementById("cancelBtn");
-const screenshotBtn = document.getElementById("screenshotBtn");
-const status = document.getElementById("status");
-const garmentSelect = document.getElementById("garmentSelect");
+// ── DOM refs ──────────────────────────────────────────────────────────────────
+const video          = document.getElementById("camera");
+const canvas         = document.getElementById("overlay");
+const ctx            = canvas.getContext("2d");
+const openBtn        = document.getElementById("openBtn");
+const cancelBtn      = document.getElementById("cancelBtn");
+const screenshotBtn  = document.getElementById("screenshotBtn");
+const statusEl       = document.getElementById("status");
+const statusChip     = document.getElementById("statusChip");
+const cameraSection  = document.getElementById("cameraSection");
+const catStrip       = document.getElementById("catStrip");
+const garmentStrip   = document.getElementById("garmentStrip");
+const garmentLabel   = document.getElementById("garmentLabel");
 const skeletonToggle = document.getElementById("skeletonToggle");
-const scaleSlider = document.getElementById("scaleSlider");
-const scaleValue = document.getElementById("scaleValue");
-const offsetSlider = document.getElementById("offsetSlider");
-const offsetValue = document.getElementById("offsetValue");
-const fpsDisplay = document.getElementById("fpsDisplay");
+const scaleSlider    = document.getElementById("scaleSlider");
+const scaleValue     = document.getElementById("scaleValue");
+const offsetSlider   = document.getElementById("offsetSlider");
+const offsetValue    = document.getElementById("offsetValue");
+const fpsDisplay     = document.getElementById("fpsDisplay");
 
-let smoothed = null;
-const SMOOTH = 0.35; // lower = smoother but more lag
-let stream = null;
+// ── Garment catalogue ─────────────────────────────────────────────────────────
+const GARMENTS = {
+  shirts:      [
+    { src: "/garments/shirt1.png", label: "Classic Tee" },
+    { src: "/garments/shirt2.png", label: "Casual Shirt" },
+  ],
+  glasses:      [],
+  hats:         [],
+  accessories:  [],
+};
+
+const CATEGORY_LABEL = {
+  shirts:      "Select a shirt",
+  glasses:     "Select glasses",
+  hats:        "Select a hat",
+  accessories: "Select accessories",
+};
+
+// ── Garment state ─────────────────────────────────────────────────────────────
+const garmentCache = new Map();
+let garmentImg = null;
+
+function preload(src) {
+  if (!garmentCache.has(src)) {
+    const img = new Image();
+    img.src = src;
+    garmentCache.set(src, img);
+  }
+  return garmentCache.get(src);
+}
+
+// Preload all available garments up front
+Object.values(GARMENTS).flat().forEach(g => preload(g.src));
+
+function selectGarment(src) {
+  garmentImg = preload(src);
+}
+
+function renderGarments(cat) {
+  const items = GARMENTS[cat] || [];
+  garmentLabel.textContent = CATEGORY_LABEL[cat] || "Select a garment";
+  garmentStrip.innerHTML = "";
+
+  if (items.length === 0) {
+    const msg = document.createElement("p");
+    msg.className = "garment-empty";
+    msg.textContent = "Coming soon — check back later.";
+    garmentStrip.appendChild(msg);
+    garmentImg = null;
+    return;
+  }
+
+  items.forEach((item, i) => {
+    const card = document.createElement("button");
+    card.className = "garment-card" + (i === 0 ? " active" : "");
+    card.setAttribute("role", "option");
+    card.setAttribute("aria-selected", i === 0 ? "true" : "false");
+    card.dataset.src = item.src;
+    card.innerHTML = `
+      <div class="garment-thumb">
+        <img src="${item.src}" alt="${item.label}" loading="eager">
+      </div>
+      <span class="garment-lbl">${item.label}</span>
+    `;
+    card.addEventListener("click", () => {
+      garmentStrip.querySelectorAll(".garment-card").forEach(c => {
+        c.classList.remove("active");
+        c.setAttribute("aria-selected", "false");
+      });
+      card.classList.add("active");
+      card.setAttribute("aria-selected", "true");
+      selectGarment(item.src);
+    });
+    garmentStrip.appendChild(card);
+  });
+
+  // Default to first item
+  selectGarment(items[0].src);
+}
+
+// ── Category cards ────────────────────────────────────────────────────────────
+catStrip.querySelectorAll(".cat-card:not(:disabled)").forEach(card => {
+  card.addEventListener("click", () => {
+    catStrip.querySelectorAll(".cat-card").forEach(c => c.classList.remove("active"));
+    card.classList.add("active");
+    renderGarments(card.dataset.cat);
+  });
+});
+
+// Initialise with shirts selected
+catStrip.querySelector('[data-cat="shirts"]').classList.add("active");
+renderGarments("shirts");
+
+// ── AR state ──────────────────────────────────────────────────────────────────
+let smoothed      = null;
+const SMOOTH      = 0.35;
+let stream        = null;
 let poseLandmarker = null;
-let drawingUtils = null;
-let running = false;
+let drawingUtils  = null;
+let running       = false;
 let lastVideoTime = -1;
-let segmenter = null;
-let frameCount = 0;
-let lastFpsTime = 0;
+let segmenter     = null;
+let frameCount    = 0;
+let lastFpsTime   = 0;
 
 const maskCanvas = document.createElement("canvas");
-const maskCtx = maskCanvas.getContext("2d");
+const maskCtx    = maskCanvas.getContext("2d");
 
-// Preload all garments at startup so the first frame has no blank flash
-const garmentCache = new Map();
-Array.from(garmentSelect.options).forEach(opt => {
-  const img = new Image();
-  img.src = opt.value;
-  garmentCache.set(opt.value, img);
-});
-let garmentImg = garmentCache.get(garmentSelect.value);
+// ── Status helpers ────────────────────────────────────────────────────────────
+function setStatus(text, state) {
+  statusEl.textContent = text;
+  statusChip.dataset.state = state; // loading | ready | on | error
+}
 
-garmentSelect.addEventListener("change", () => {
-  if (!garmentCache.has(garmentSelect.value)) {
-    const img = new Image();
-    img.src = garmentSelect.value;
-    garmentCache.set(garmentSelect.value, img);
-  }
-  garmentImg = garmentCache.get(garmentSelect.value);
-});
-
-scaleSlider.addEventListener("input", () => {
-  scaleValue.textContent = `${parseFloat(scaleSlider.value).toFixed(1)}x`;
-});
-offsetSlider.addEventListener("input", () => {
-  const v = parseInt(offsetSlider.value);
-  offsetValue.textContent = `${v >= 0 ? "+" : ""}${v}%`;
-});
-
+// ── Model loading ─────────────────────────────────────────────────────────────
 async function loadModel() {
+  setStatus("Loading model…", "loading");
   try {
-    // WASM version must match the installed npm package version
+    // WASM version must match the installed npm package
     const vision = await FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
     );
     poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
         delegate: "GPU",
       },
       runningMode: "VIDEO",
@@ -73,8 +153,7 @@ async function loadModel() {
     });
     segmenter = await ImageSegmenter.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
         delegate: "GPU",
       },
       runningMode: "VIDEO",
@@ -82,14 +161,15 @@ async function loadModel() {
       outputConfidenceMasks: false,
     });
     drawingUtils = new DrawingUtils(ctx);
-    status.textContent = "Model ready. Camera is off";
+    setStatus("Ready", "ready");
     openBtn.disabled = false;
   } catch (err) {
     console.error("Model load failed:", err);
-    status.textContent = "Failed to load AI model — reload the page.";
+    setStatus("Model failed to load — reload the page", "error");
   }
 }
 
+// ── Camera open / close ───────────────────────────────────────────────────────
 async function openCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -97,29 +177,45 @@ async function openCamera() {
       audio: false,
     });
     video.srcObject = stream;
-    status.textContent = "Camera is on";
-    openBtn.disabled = true;
-    cancelBtn.disabled = false;
+    setStatus("Camera on", "on");
+    openBtn.disabled    = true;
+    cancelBtn.disabled  = false;
     screenshotBtn.disabled = false;
+    cameraSection.removeAttribute("hidden");
 
     video.addEventListener("loadeddata", () => {
-      canvas.width = video.videoWidth;
+      canvas.width  = video.videoWidth;
       canvas.height = video.videoHeight;
-      lastFpsTime = performance.now();
-      frameCount = 0;
-      running = true;
+      lastFpsTime   = performance.now();
+      frameCount    = 0;
+      running       = true;
       detectLoop();
     }, { once: true });
   } catch (err) {
     const msg =
-      err.name === "NotAllowedError" ? "Camera permission denied. Allow access and retry." :
+      err.name === "NotAllowedError" ? "Camera access denied — allow permission and retry." :
       err.name === "NotFoundError"   ? "No camera found on this device." :
-      `Camera error: ${err.message}`;
-    status.textContent = msg;
+                                       `Camera error: ${err.message}`;
+    setStatus(msg, "error");
     console.error("Camera failed:", err);
   }
 }
 
+function cancelCamera() {
+  smoothed = null;
+  running  = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  fpsDisplay.textContent = "";
+  cameraSection.setAttribute("hidden", "");
+  setStatus("Ready", "ready");
+  openBtn.disabled      = false;
+  cancelBtn.disabled    = true;
+  screenshotBtn.disabled = true;
+}
+
+// ── Detection loop ────────────────────────────────────────────────────────────
 function detectLoop() {
   if (!running || !poseLandmarker) return;
 
@@ -130,18 +226,17 @@ function detectLoop() {
     frameCount++;
     if (now - lastFpsTime >= 1000) {
       fpsDisplay.textContent = `${Math.round(frameCount * 1000 / (now - lastFpsTime))} FPS`;
-      frameCount = 0;
+      frameCount  = 0;
       lastFpsTime = now;
     }
 
     const poseResult = poseLandmarker.detectForVideo(video, now);
-    const segResult = segmenter.segmentForVideo(video, now);
+    const segResult  = segmenter.segmentForVideo(video, now);
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (poseResult.landmarks && poseResult.landmarks.length > 0) {
+    if (poseResult.landmarks?.length > 0) {
       const landmarks = poseResult.landmarks[0];
-
       drawGarment(landmarks);
 
       if (segResult.categoryMask) {
@@ -150,10 +245,7 @@ function detectLoop() {
       }
 
       if (skeletonToggle.checked && drawingUtils) {
-        drawingUtils.drawConnectors(landmarks, PoseLandmarker.POSE_CONNECTIONS, {
-          color: "#00FF88",
-          lineWidth: 2,
-        });
+        drawingUtils.drawConnectors(landmarks, PoseLandmarker.POSE_CONNECTIONS, { color: "#00FF88", lineWidth: 2 });
         drawingUtils.drawLandmarks(landmarks, { color: "#FF0066", radius: 3 });
       }
     }
@@ -162,8 +254,9 @@ function detectLoop() {
   requestAnimationFrame(detectLoop);
 }
 
+// ── Garment drawing ───────────────────────────────────────────────────────────
 function drawGarment(landmarks) {
-  if (!garmentImg.complete || garmentImg.naturalWidth === 0) return;
+  if (!garmentImg?.complete || garmentImg.naturalWidth === 0) return;
 
   const ls = landmarks[11]; // left shoulder
   const rs = landmarks[12]; // right shoulder
@@ -182,7 +275,7 @@ function drawGarment(landmarks) {
     smoothed.midX  += (rawMidX  - smoothed.midX)  * SMOOTH;
     smoothed.midY  += (rawMidY  - smoothed.midY)  * SMOOTH;
     smoothed.width += (rawWidth - smoothed.width) * SMOOTH;
-    // Shortest-path angle lerp — prevents spin artifact when angle wraps at ±π
+    // Shortest-path angle lerp — prevents spin when angle wraps at ±π
     let dAngle = rawAngle - smoothed.angle;
     if (dAngle >  Math.PI) dAngle -= 2 * Math.PI;
     if (dAngle < -Math.PI) dAngle += 2 * Math.PI;
@@ -203,66 +296,58 @@ function drawGarment(landmarks) {
   ctx.restore();
 }
 
+// ── Occlusion mask ────────────────────────────────────────────────────────────
 function eraseWithSkinMask(mask) {
-  const w = mask.width;
-  const h = mask.height;
-  const data = mask.getAsUint8Array(); // one category index per pixel
+  const w = mask.width, h = mask.height;
+  const data = mask.getAsUint8Array();
 
   if (maskCanvas.width !== w || maskCanvas.height !== h) {
-    maskCanvas.width = w;
-    maskCanvas.height = h;
+    maskCanvas.width = w; maskCanvas.height = h;
   }
 
   const imageData = maskCtx.createImageData(w, h);
   const px = imageData.data;
-
   // categories: 0=background, 1=hair, 2=body-skin, 3=face-skin, 4=clothes, 5=other
   for (let i = 0; i < data.length; i++) {
-    const cat = data[i];
-    px[i * 4 + 3] = (cat === 1 || cat === 2 || cat === 3) ? 255 : 0;
+    px[i * 4 + 3] = (data[i] === 1 || data[i] === 2 || data[i] === 3) ? 255 : 0;
   }
 
   maskCtx.putImageData(imageData, 0, 0);
-  // Erase the shirt wherever real body parts are visible in front of it
   ctx.globalCompositeOperation = "destination-out";
   ctx.drawImage(maskCanvas, 0, 0, canvas.width, canvas.height);
   ctx.globalCompositeOperation = "source-over";
 }
 
+// ── Screenshot ────────────────────────────────────────────────────────────────
 function captureScreenshot() {
-  const out = document.createElement("canvas");
-  out.width  = canvas.width;
-  out.height = canvas.height;
+  const out    = document.createElement("canvas");
+  out.width    = canvas.width;
+  out.height   = canvas.height;
   const outCtx = out.getContext("2d");
-  // Mirror to match the user's view (CSS scaleX(-1) on both video and canvas)
+  // Mirror to match what the user sees (CSS scaleX(-1) on video + canvas)
   outCtx.translate(out.width, 0);
   outCtx.scale(-1, 1);
-  outCtx.drawImage(video,   0, 0, out.width, out.height);
-  outCtx.drawImage(canvas,  0, 0, out.width, out.height);
-  const link = document.createElement("a");
+  outCtx.drawImage(video,  0, 0, out.width, out.height);
+  outCtx.drawImage(canvas, 0, 0, out.width, out.height);
+  const link    = document.createElement("a");
   link.download = "ar-tryon.png";
-  link.href = out.toDataURL("image/png");
+  link.href     = out.toDataURL("image/png");
   link.click();
 }
 
-function cancelCamera() {
-  smoothed = null;
-  running  = false;
-  if (stream) {
-    stream.getTracks().forEach(t => t.stop());
-    stream = null;
-  }
-  video.srcObject = null;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  fpsDisplay.textContent = "";
-  status.textContent = "Camera is off";
-  openBtn.disabled      = false;
-  cancelBtn.disabled    = true;
-  screenshotBtn.disabled = true;
-}
+// ── Slider labels ─────────────────────────────────────────────────────────────
+scaleSlider.addEventListener("input", () => {
+  scaleValue.textContent = `${parseFloat(scaleSlider.value).toFixed(1)}×`;
+});
+offsetSlider.addEventListener("input", () => {
+  const v = parseInt(offsetSlider.value);
+  offsetValue.textContent = `${v >= 0 ? "+" : ""}${v}%`;
+});
 
+// ── Wire up buttons ───────────────────────────────────────────────────────────
 openBtn.addEventListener("click", openCamera);
 cancelBtn.addEventListener("click", cancelCamera);
 screenshotBtn.addEventListener("click", captureScreenshot);
 
+// ── Boot ──────────────────────────────────────────────────────────────────────
 loadModel();
