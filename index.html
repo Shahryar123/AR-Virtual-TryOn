@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Try-On</title>
+</head>
+<body>
+  <h1>AR Try-On</h1>
+
+  <div class="container">
+    <!-- Left box: controls -->
+    <div class="box controls-box">
+      <h2>Controls</h2>
+      <button id="openBtn" disabled>Open Camera</button>
+      <button id="cancelBtn" disabled>Cancel</button>
+
+      <label style="margin-top:12px; align-self:flex-start;">Garment</label>
+      <select id="garmentSelect">
+        <option value="/garments/shirt1.png">Shirt 1</option>
+        <option value="/garments/shirt2.png">Shirt 2</option>
+      </select>
+
+      <label class="slider-label">
+        Scale: <span id="scaleValue">2.0x</span>
+        <input type="range" id="scaleSlider" min="1.0" max="3.5" step="0.1" value="2.0" />
+      </label>
+
+      <label class="slider-label">
+        Position: <span id="offsetValue">+28%</span>
+        <input type="range" id="offsetSlider" min="-20" max="60" step="1" value="28" />
+      </label>
+
+      <label style="margin-top:12px; align-self:flex-start;">
+        <input type="checkbox" id="skeletonToggle" /> Show skeleton
+      </label>
+
+      <button id="screenshotBtn" disabled>Save Photo</button>
+
+      <p id="status">Loading AI model...</p>
+    </div>
+
+    <!-- Right box: preview -->
+    <div class="box preview-box">
+      <h2>Preview <span id="fpsDisplay" class="fps"></span></h2>
+      <div class="video-wrapper">
+        <video id="camera" autoplay playsinline></video>
+        <canvas id="overlay"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
